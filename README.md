@@ -1,36 +1,80 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Schedule Send
 
-## Getting Started
+Conditional follow-up automation for Slack and Gmail. If someone hasn't responded by your deadline, it sends a follow-up automatically.
 
-First, run the development server:
+## How It Works
+
+1. You tell Cursor (in natural language): "If Sarah doesn't reply to my Slack thread by Friday 3pm, send her 'Hey, just bumping this'"
+2. Cursor creates a rule via the API
+3. A Vercel cron job checks every minute for due rules
+4. For each due rule, it checks the platform for a response
+5. If no response: sends the follow-up. If they already replied: marks it done.
+
+## Stack
+
+- **Next.js** on Vercel (API routes + cron)
+- **Neon Postgres** via Vercel (rules storage)
+- **Slack API** (check threads + send messages)
+- **Gmail API** (check threads + send emails)
+
+## Setup
+
+### 1. Deploy to Vercel
+
+Connect this repo to Vercel. Add a Neon Postgres store from the Vercel dashboard (Storage tab).
+
+### 2. Initialize the database
+
+After deploying, hit the schema setup endpoint:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+curl -X PUT https://your-app.vercel.app/api/rules
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 3. Slack Setup
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Go to https://api.slack.com/apps and create a new app
+2. Add Bot Token Scopes: `channels:history`, `groups:history`, `im:history`, `chat:write`, `users:read`
+3. Install to your workspace
+4. Copy the Bot User OAuth Token
+5. Add to Vercel env vars as `SLACK_BOT_TOKEN`
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 4. Gmail Setup
 
-## Learn More
+1. Go to https://console.cloud.google.com
+2. Create a project, enable the Gmail API
+3. Create OAuth 2.0 credentials (Desktop app type)
+4. Run the OAuth flow to get a refresh token
+5. Add to Vercel env vars: `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`
 
-To learn more about Next.js, take a look at the following resources:
+### 5. Cron Secret
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Vercel auto-sets `CRON_SECRET` for Pro plans. The cron endpoint validates this.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## API
 
-## Deploy on Vercel
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | /api/rules | Create a new rule |
+| GET | /api/rules | List all rules |
+| GET | /api/rules?status=pending | Filter by status |
+| GET | /api/rules/:id | Get a single rule |
+| PATCH | /api/rules/:id | Update rule status |
+| DELETE | /api/rules/:id | Delete a rule |
+| PUT | /api/rules | Initialize database schema |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Creating a Rule (example)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+curl -X POST https://your-app.vercel.app/api/rules \
+  -H "Content-Type: application/json" \
+  -d '{
+    "platform": "slack",
+    "recipient_name": "Sarah",
+    "recipient_id": "U1234567890",
+    "channel_id": "C1234567890",
+    "thread_ts": "1234567890.123456",
+    "follow_up_text": "Hey Sarah, just bumping this!",
+    "check_at": "2026-04-04T15:00:00Z"
+  }'
+```
